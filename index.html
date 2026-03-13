@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+<meta name="apple-mobile-web-app-title" content="Mon Frigo"/>
+<title>Mon Frigo 🧑‍🍳</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=DM+Sans:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:#f5f5f5; overflow-x:hidden; }
+  input,select,textarea,button { -webkit-appearance:none; appearance:none; }
+  ::-webkit-scrollbar { width:4px; height:4px; }
+  ::-webkit-scrollbar-thumb { background:#ddd; border-radius:4px; }
+  input[type="date"]::-webkit-calendar-picker-indicator { opacity:0.5; }
+  * { -webkit-tap-highlight-color:transparent; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+// ── Palette blanche ───────────────────────────────────────────────────────────
+const G = {
+  bg:"#f5f5f5", surface:"#ffffff", card:"#ffffff", border:"#e8e8e8", borderL:"#d0d0d0",
+  accent:"#111111", accentD:"#333333", green:"#2d9e2d", red:"#d03030", yellow:"#b8860b",
+  text:"#111111", muted:"#888888", dim:"#bbbbbb",
+  fontHead:"'Playfair Display', Georgia, serif", fontBody:"'DM Sans', sans-serif",
+};
+
+const JOURS = ["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
+const REPAS = ["Matin","Midi","Soir"];
+const REPAS_EMOJI = { Matin:"☀️", Midi:"🌤️", Soir:"🌙" };
+
+const CATEGORIES = [
+  {id:"feculents",label:"Féculents & Céréales",emoji:"🍝"},
+  {id:"viandes",label:"Viandes & Charcuterie",emoji:"🥩"},
+  {id:"poissons",label:"Poissons & Fruits de mer",emoji:"🐟"},
+  {id:"legumes",label:"Légumes",emoji:"🥦"},
+  {id:"fruits",label:"Fruits",emoji:"🍎"},
+  {id:"produits_laitiers",label:"Produits laitiers",emoji:"🧀"},
+  {id:"oeufs",label:"Œufs",emoji:"🥚"},
+  {id:"conserves",label:"Conserves & Bocaux",emoji:"🥫"},
+  {id:"sauces",label:"Sauces & Condiments",emoji:"🫙"},
+  {id:"epices",label:"Épices & Herbes",emoji:"🌿"},
+  {id:"huiles",label:"Huiles & Vinaigres",emoji:"🫒"},
+  {id:"sucre",label:"Épicerie sucrée",emoji:"🍬"},
+  {id:"boissons",label:"Boissons",emoji:"🥤"},
+  {id:"surgeles",label:"Surgelés",emoji:"❄️"},
+  {id:"boulangerie",label:"Boulangerie & Viennoiseries",emoji:"🥖"},
+  {id:"legumineuses",label:"Légumineuses",emoji:"🫘"},
+  {id:"autre",label:"Autre",emoji:"📦"},
+];
+
+const UNITS = ["unité(s)","g","kg","ml","L","cl","tranche(s)","portion(s)","boîte(s)","sachet(s)","pot(s)","bouteille(s)"];
+
+const genId = () => Math.random().toString(36).slice(2,10);
+const today = () => new Date().toISOString().split("T")[0];
+const daysUntilExpiry = d => { if(!d) return null; return Math.ceil((new Date(d)-new Date())/86400000); };
+const expiryColor = d => { if(d===null) return G.muted; if(d<=2) return G.red; if(d<=7) return G.yellow; return G.green; };
+const ss = (k,d) => { try { return JSON.parse(localStorage.getItem(k)||JSON.stringify(d)); } catch { return d; } };
+const sw = (k,v) => { try { localStorage.setItem(k,JSON.stringify(v)); } catch {} };
+
+// ── Atoms ─────────────────────────────────────────────────────────────────────
+const Btn = ({onClick,children,variant="primary",style={},disabled}) => {
+  const v = {
+    primary:{background:G.accent,color:"#fff",border:"none"},
+    ghost:{background:"transparent",color:G.muted,border:`1px solid ${G.border}`},
+    danger:{background:"transparent",color:G.red,border:`1px solid ${G.red}66`},
+    success:{background:"transparent",color:G.green,border:`1px solid ${G.green}66`},
+    light:{background:G.bg,color:G.text,border:`1px solid ${G.border}`},
+  };
+  return <button onClick={onClick} disabled={disabled} style={{borderRadius:10,cursor:disabled?"not-allowed":"pointer",fontFamily:G.fontBody,fontWeight:700,fontSize:13,padding:"10px 16px",transition:"all .15s",opacity:disabled?.4:1,...v[variant],...style}}>{children}</button>;
+};
+
+const Inp = ({label,value,onChange,type="text",placeholder,style={}}) => (
+  <div style={{display:"flex",flexDirection:"column",gap:5}}>
+    {label && <label style={{fontSize:11,color:G.muted,fontFamily:G.fontBody,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase"}}>{label}</label>}
+    <input type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder}
+      style={{background:G.bg,border:`1px solid ${G.border}`,borderRadius:10,padding:"11px 14px",color:G.text,fontFamily:G.fontBody,fontSize:14,outline:"none",width:"100%",...style}}/>
+  </div>
+);
+
+const Sel = ({label,value,onChange,options,style={}}) => (
+  <div style={{display:"flex",flexDirection:"column",gap:5}}>
+    {label && <label style={{fontSize:11,color:G.muted,fontFamily:G.fontBody,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase"}}>{label}</label>}
+    <select value={value} onChange={e=>onChange(e.target.value)}
+      style={{background:G.bg,border:`1px solid ${G.border}`,borderRadius:10,padding:"11px 14px",color:G.text,fontFamily:G.fontBody,fontSize:14,outline:"none",width:"100%",...style}}>
+      {options.map(o=><option key={o.value??o} value={o.value??o}>{o.label??o}</option>)}
+    </select>
+  </div>
+);
+
+const Badge = ({children,color}) => (
+  <span style={{background:color+"18",color,borderRadius:20,padding:"3px 9px",fontSize:11,fontWeight:700,fontFamily:G.fontBody,whiteSpace:"nowrap",border:`1px solid ${color}33`}}>{children}</span>
+);
+
+const HR = () => <div style={{height:1,background:G.border,margin:"14px 0"}}/>;
+
+// ── Sélecteur d'image (drag & drop + galerie) ─────────────────────────────────
+const ImagePicker = ({value, onChange}) => {
+  const [drag, setDrag] = useState(false);
+  const fileRef = React.useRef();
+
+  const loadFile = file => {
+    if(!file||!file.type.startsWith("image/")) return;
+    // Redimensionne à max 400px pour économiser localStorage
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = new Image();
+      img.onload = () => {
+        const MAX = 400;
+        const ratio = Math.min(MAX/img.width, MAX/img.height, 1);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width*ratio);
+        canvas.height = Math.round(img.height*ratio);
+        canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);
+        onChange(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const onDrop = e => { e.preventDefault(); setDrag(false); loadFile(e.dataTransfer.files[0]); };
+  const onDragOver = e => { e.preventDefault(); setDrag(true); };
+  const onDragLeave = () => setDrag(false);
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:6}}>
+      <label style={{fontSize:11,color:G.muted,fontFamily:G.fontBody,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase"}}>Image</label>
+      <div
+        onDrop={onDrop} onDragOver={onDragOver} onDragLeave={onDragLeave}
+        onClick={()=>fileRef.current.click()}
+        style={{border:`2px dashed ${drag?G.accent:G.border}`,borderRadius:12,padding:value?"6px":"22px 14px",background:drag?G.accent+"08":G.bg,cursor:"pointer",transition:"all .15s",display:"flex",alignItems:"center",justifyContent:"center",gap:12,minHeight:64}}>
+        {value
+          ? <div style={{display:"flex",alignItems:"center",gap:12,width:"100%"}}>
+              <img src={value} alt="" style={{width:52,height:52,borderRadius:8,objectFit:"cover",border:`1px solid ${G.border}`,flexShrink:0}}/>
+              <div style={{flex:1}}>
+                <div style={{fontFamily:G.fontBody,fontSize:13,color:G.text,fontWeight:600}}>Image sélectionnée</div>
+                <div style={{fontFamily:G.fontBody,fontSize:11,color:G.muted,marginTop:2}}>Appuie pour changer</div>
+              </div>
+              <button onClick={e=>{e.stopPropagation();onChange("");}} style={{background:"none",border:"none",color:G.red,cursor:"pointer",fontSize:20,padding:"0 4px",flexShrink:0}}>✕</button>
+            </div>
+          : <div style={{textAlign:"center"}}>
+              <div style={{fontSize:26,marginBottom:4}}>🖼️</div>
+              <div style={{fontFamily:G.fontBody,fontSize:13,color:G.muted}}>Glisser une image ici</div>
+              <div style={{fontFamily:G.fontBody,fontSize:11,color:G.dim,marginTop:2}}>ou appuyer pour choisir depuis la galerie</div>
+            </div>
+        }
+      </div>
+      <input ref={fileRef} type="file" accept="image/*" style={{display:"none"}} onChange={e=>loadFile(e.target.files[0])}/>
+    </div>
+  );
+};
+
+const Modal = ({open,onClose,children,title}) => {
+  if(!open) return null;
+  return (
+    <div onClick={e=>e.target===e.currentTarget&&onClose()} style={{position:"fixed",inset:0,background:"rgba(0,0,0,.45)",zIndex:1000,display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+      <div style={{background:G.surface,borderRadius:"20px 20px 0 0",width:"100%",maxWidth:520,maxHeight:"92vh",overflowY:"auto",padding:24,boxShadow:"0 -4px 30px rgba(0,0,0,.12)"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20}}>
+          <h2 style={{margin:0,fontFamily:G.fontHead,color:G.text,fontSize:20}}>{title}</h2>
+          <button onClick={onClose} style={{background:"none",border:"none",color:G.muted,fontSize:24,cursor:"pointer",lineHeight:1}}>✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+};
+
+// ── Boutons +/- quantité rapide ───────────────────────────────────────────────
+const QtyPlusMinus = ({item, onUpdate}) => {
+  // Calcule un pas intelligent selon l'unité
+  const step = (unit) => {
+    if(["g","ml","cl"].includes(unit)) return 50;
+    if(["kg","L"].includes(unit)) return 0.5;
+    return 1;
+  };
+  const s = step(item.unit);
+  return (
+    <div style={{display:"flex",alignItems:"center",gap:0,background:G.bg,borderRadius:10,border:`1px solid ${G.border}`,overflow:"hidden",flexShrink:0}}>
+      <button onClick={()=>onUpdate(Math.max(0, Math.round((item.quantity - s)*100)/100))}
+        style={{background:"none",border:"none",color:G.text,fontSize:20,fontWeight:700,padding:"6px 13px",cursor:"pointer",fontFamily:G.fontBody,lineHeight:1}}>−</button>
+      <span style={{fontFamily:G.fontBody,fontSize:13,fontWeight:700,color:G.text,minWidth:44,textAlign:"center",padding:"0 2px"}}>{item.quantity}<span style={{fontSize:10,color:G.muted,marginLeft:2}}>{item.unit}</span></span>
+      <button onClick={()=>onUpdate(Math.round((item.quantity + s)*100)/100)}
+        style={{background:"none",border:"none",color:G.text,fontSize:20,fontWeight:700,padding:"6px 13px",cursor:"pointer",fontFamily:G.fontBody,lineHeight:1}}>+</button>
+    </div>
+  );
+};
+
+// ── INVENTAIRE ────────────────────────────────────────────────────────────────
+function InventaireTab({items,setItems}) {
+  const [search,setSearch] = useState("");
+  const [filterCat,setFilterCat] = useState("all");
+  const [showForm,setShowForm] = useState(false);
+  const [editId,setEditId] = useState(null);
+  const [showAdjust,setShowAdjust] = useState(null);
+  const [adjustQty,setAdjustQty] = useState("");
+  const ef = {name:"",category:"feculents",quantity:"",unit:"g",expiryDate:"",imageUrl:"",minThreshold:"",notes:""};
+  const [form,setForm] = useState(ef);
+
+  const filtered = items.filter(it=>it.name.toLowerCase().includes(search.toLowerCase())&&(filterCat==="all"||it.category===filterCat));
+
+  const openAdd = () => { setForm(ef); setEditId(null); setShowForm(true); };
+  const openEdit = it => { setForm({...it,quantity:String(it.quantity)}); setEditId(it.id); setShowForm(true); };
+
+  const saveItem = () => {
+    if(!form.name||!form.quantity) return;
+    if(editId) { setItems(p=>p.map(it=>it.id===editId?{...it,...form,quantity:parseFloat(form.quantity)}:it)); }
+    else { setItems(p=>[...p,{...form,id:genId(),quantity:parseFloat(form.quantity),addedDate:today()}]); }
+    setShowForm(false); setEditId(null); setForm(ef);
+  };
+
+  const doAdjust = mode => {
+    const delta=parseFloat(adjustQty); if(!delta||isNaN(delta)) return;
+    setItems(p=>p.map(it=>{ if(it.id!==showAdjust.id) return it; const nq=mode==="add"?it.quantity+delta:Math.max(0,it.quantity-delta); return {...it,quantity:Math.round(nq*100)/100}; }));
+    setShowAdjust(null); setAdjustQty("");
+  };
+
+  const updateQty = (id, newQty) => setItems(p=>p.map(it=>it.id===id?{...it,quantity:newQty}:it));
+
+  const catUsed = [...new Set(items.map(it=>it.category))];
+  const expAlert = items.filter(it=>{ const d=daysUntilExpiry(it.expiryDate); return d!==null&&d<=3; }).length;
+
+  return (
+    <div>
+      <div style={{display:"flex",gap:10,marginBottom:12}}>
+        <Inp value={search} onChange={setSearch} placeholder="🔍 Rechercher…" style={{flex:1}}/>
+        <Btn onClick={openAdd}>+ Ajouter</Btn>
+      </div>
+
+      <div style={{display:"flex",gap:8,overflowX:"auto",paddingBottom:8,marginBottom:14}}>
+        {[{id:"all",label:"Tous",emoji:""},...CATEGORIES.filter(c=>catUsed.includes(c.id))].map(c=>(
+          <button key={c.id} onClick={()=>setFilterCat(c.id)}
+            style={{background:filterCat===c.id?G.accent:G.surface,border:`1px solid ${filterCat===c.id?G.accent:G.border}`,color:filterCat===c.id?"#fff":G.muted,borderRadius:20,padding:"6px 14px",fontSize:12,cursor:"pointer",whiteSpace:"nowrap",fontFamily:G.fontBody,fontWeight:600,flexShrink:0}}>
+            {c.emoji} {c.label}
+          </button>
+        ))}
+      </div>
+
+      {expAlert>0 && <div style={{background:G.red+"10",border:`1px solid ${G.red}33`,borderRadius:12,padding:"10px 14px",marginBottom:14,fontSize:13,color:G.red,fontFamily:G.fontBody}}>⚠️ {expAlert} article(s) expirent dans moins de 3 jours !</div>}
+
+      <div style={{display:"flex",flexDirection:"column",gap:8}}>
+        {filtered.length===0 && <p style={{color:G.muted,textAlign:"center",fontFamily:G.fontBody,marginTop:40}}>Aucun article trouvé</p>}
+        {filtered.map(item=>{
+          const cat=CATEGORIES.find(c=>c.id===item.category);
+          const days=daysUntilExpiry(item.expiryDate);
+          const low=item.minThreshold&&item.quantity<=parseFloat(item.minThreshold);
+          return (
+            <div key={item.id} style={{background:G.card,border:`1px solid ${low?G.yellow+"88":G.border}`,borderRadius:14,padding:14,boxShadow:"0 1px 4px rgba(0,0,0,.06)"}}>
+              <div style={{display:"flex",gap:12,alignItems:"flex-start"}}>
+                <div style={{width:48,height:48,borderRadius:10,background:G.bg,flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden",border:`1px solid ${G.border}`}}>
+                  {item.imageUrl?<img src={item.imageUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}} onError={e=>e.target.style.display="none"}/>:<span style={{fontSize:22}}>{cat?.emoji??"📦"}</span>}
+                </div>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",flexWrap:"wrap",gap:4}}>
+                    <span style={{fontFamily:G.fontHead,fontSize:16,color:G.text,fontWeight:700}}>{item.name}</span>
+                    <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
+                      {low && <Badge color={G.yellow}>⚠ Stock bas</Badge>}
+                      {days!==null && <Badge color={expiryColor(days)}>{days<=0?"Expiré !":`Exp. ${days}j`}</Badge>}
+                    </div>
+                  </div>
+                  <div style={{fontSize:11,color:G.muted,fontFamily:G.fontBody,marginTop:2}}>{cat?.label}</div>
+                  {item.notes && <p style={{color:G.muted,fontSize:12,fontFamily:G.fontBody,marginTop:3}}>{item.notes}</p>}
+                </div>
+              </div>
+
+              {/* Ligne quantité + actions */}
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginTop:12,gap:8}}>
+                <QtyPlusMinus item={item} onUpdate={v=>updateQty(item.id,v)}/>
+                <div style={{display:"flex",gap:6}}>
+                  <Btn onClick={()=>{setShowAdjust(item);setAdjustQty("");}} variant="ghost" style={{padding:"7px 10px",fontSize:14}}>⚖️</Btn>
+                  <Btn onClick={()=>openEdit(item)} variant="ghost" style={{padding:"7px 10px",fontSize:14}}>✏️</Btn>
+                  <Btn onClick={()=>setItems(p=>p.filter(it=>it.id!==item.id))} variant="ghost" style={{padding:"7px 10px",fontSize:14}}>🗑️</Btn>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Modal ajout/modif */}
+      <Modal open={showForm} onClose={()=>{setShowForm(false);setEditId(null);setForm(ef);}} title={editId?"Modifier l'article":"Ajouter un article"}>
+        <div style={{display:"flex",flexDirection:"column",gap:13}}>
+          <Inp label="Nom" value={form.name} onChange={v=>setForm(f=>({...f,name:v}))} placeholder="ex : Pâtes penne"/>
+          <Sel label="Catégorie" value={form.category} onChange={v=>setForm(f=>({...f,category:v}))} options={CATEGORIES.map(c=>({value:c.id,label:`${c.emoji} ${c.label}`}))}/>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+            <Inp label="Quantité" type="number" value={form.quantity} onChange={v=>setForm(f=>({...f,quantity:v}))} placeholder="500"/>
+            <Sel label="Unité" value={form.unit} onChange={v=>setForm(f=>({...f,unit:v}))} options={UNITS.map(u=>({value:u,label:u}))}/>
+          </div>
+          <Inp label="Stock minimum (alerte)" type="number" value={form.minThreshold} onChange={v=>setForm(f=>({...f,minThreshold:v}))} placeholder="ex : 200"/>
+          <Inp label="Date de péremption" type="date" value={form.expiryDate} onChange={v=>setForm(f=>({...f,expiryDate:v}))}/>
+          <ImagePicker value={form.imageUrl} onChange={v=>setForm(f=>({...f,imageUrl:v}))}/>
+          <Inp label="Notes" value={form.notes} onChange={v=>setForm(f=>({...f,notes:v}))} placeholder="Remarques…"/>
+          <Btn onClick={saveItem}>{editId?"Enregistrer les modifications":"Ajouter à l'inventaire"}</Btn>
+        </div>
+      </Modal>
+
+      {/* Modal ajustement précis */}
+      <Modal open={!!showAdjust} onClose={()=>{setShowAdjust(null);setAdjustQty("");}} title={`Ajuster : ${showAdjust?.name}`}>
+        {showAdjust && (
+          <div style={{display:"flex",flexDirection:"column",gap:14}}>
+            <p style={{color:G.muted,fontFamily:G.fontBody}}>Stock actuel : <strong style={{color:G.text}}>{showAdjust.quantity} {showAdjust.unit}</strong></p>
+            <Inp label={`Quantité exacte (${showAdjust.unit})`} type="number" value={adjustQty} onChange={setAdjustQty} placeholder="ex : 200"/>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+              <Btn onClick={()=>doAdjust("remove")} variant="danger">− Retirer</Btn>
+              <Btn onClick={()=>doAdjust("add")} variant="success">+ Ajouter</Btn>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+// ── RECETTES ──────────────────────────────────────────────────────────────────
+function RecettesTab({items,setItems}) {
+  const [recipes,setRecipes] = useState(()=>ss("frigo_recipes",[]));
+  const [showForm,setShowForm] = useState(false);
+  const [editId,setEditId] = useState(null);
+  const [showDetail,setShowDetail] = useState(null);
+  const [showCook,setShowCook] = useState(null);
+  const [cookQtys,setCookQtys] = useState({});
+  const [search,setSearch] = useState("");
+  const ef = {name:"",description:"",steps:"",imageUrl:"",servings:"2",ingredients:[]};
+  const [form,setForm] = useState(ef);
+  const [ingLine,setIngLine] = useState({itemId:"",qty:"",unit:"g"});
+
+  useEffect(()=>sw("frigo_recipes",recipes),[recipes]);
+
+  const openAdd = () => { setForm(ef); setEditId(null); setShowForm(true); };
+  const openEdit = r => { setForm({...r}); setEditId(r.id); setShowForm(true); };
+
+  const addIngLine = () => {
+    if(!ingLine.itemId||!ingLine.qty) return;
+    const found=items.find(it=>it.id===ingLine.itemId); if(!found) return;
+    // Évite les doublons : remplace si déjà présent
+    const exists = form.ingredients.find(i=>i.itemId===ingLine.itemId);
+    if(exists) {
+      setForm(f=>({...f,ingredients:f.ingredients.map(i=>i.itemId===ingLine.itemId?{...i,qty:parseFloat(ingLine.qty),unit:ingLine.unit}:i)}));
+    } else {
+      setForm(f=>({...f,ingredients:[...f.ingredients,{itemId:ingLine.itemId,name:found.name,qty:parseFloat(ingLine.qty),unit:ingLine.unit}]}));
+    }
+    setIngLine({itemId:"",qty:"",unit:"g"});
+  };
+
+  const saveRecipe = () => {
+    if(!form.name) return;
+    if(editId) { setRecipes(p=>p.map(r=>r.id===editId?{...form,id:editId}:r)); }
+    else { setRecipes(p=>[...p,{...form,id:genId(),createdAt:today()}]); }
+    setShowForm(false); setEditId(null); setForm(ef);
+  };
+
+  const openCook = r => { const q={}; r.ingredients.forEach(i=>{q[i.itemId]=String(i.qty);}); setCookQtys(q); setShowCook(r); };
+
+  const doCook = () => {
+    const upd={}; showCook.ingredients.forEach(ing=>{const u=parseFloat(cookQtys[ing.itemId]||0);if(u>0)upd[ing.itemId]=u;});
+    setItems(p=>p.map(it=>{if(!upd[it.id])return it;return{...it,quantity:Math.max(0,Math.round((it.quantity-upd[it.id])*100)/100)};}));
+    setShowCook(null);
+  };
+
+  const filtered = recipes.filter(r=>r.name.toLowerCase().includes(search.toLowerCase()));
+
+  return (
+    <div>
+      <div style={{display:"flex",gap:10,marginBottom:16}}>
+        <Inp value={search} onChange={setSearch} placeholder="🔍 Rechercher une recette…" style={{flex:1}}/>
+        <Btn onClick={openAdd}>+ Recette</Btn>
+      </div>
+      <div style={{display:"flex",flexDirection:"column",gap:10}}>
+        {filtered.length===0 && <p style={{color:G.muted,textAlign:"center",fontFamily:G.fontBody,marginTop:40}}>Aucune recette enregistrée</p>}
+        {filtered.map(recipe=>(
+          <div key={recipe.id} style={{background:G.card,border:`1px solid ${G.border}`,borderRadius:14,overflow:"hidden",boxShadow:"0 1px 4px rgba(0,0,0,.06)"}}>
+            <div style={{display:"flex",gap:12,padding:14,alignItems:"center"}}>
+              <div style={{width:54,height:54,borderRadius:10,background:G.bg,flexShrink:0,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",border:`1px solid ${G.border}`}}>
+                {recipe.imageUrl?<img src={recipe.imageUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:<span style={{fontSize:26}}>🍽️</span>}
+              </div>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontFamily:G.fontHead,fontSize:16,color:G.text,fontWeight:700}}>{recipe.name}</div>
+                <div style={{color:G.muted,fontSize:12,fontFamily:G.fontBody,marginTop:2}}>{recipe.ingredients.length} ingrédient(s) · {recipe.servings} portion(s)</div>
+                {recipe.description && <div style={{color:G.dim,fontSize:12,marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{recipe.description}</div>}
+              </div>
+            </div>
+            <div style={{display:"flex",borderTop:`1px solid ${G.border}`,padding:"10px 14px",gap:8}}>
+              <Btn onClick={()=>setShowDetail(recipe)} variant="ghost" style={{flex:1,padding:9}}>📖 Détails</Btn>
+              <Btn onClick={()=>openCook(recipe)} style={{flex:1,padding:9}}>🍳 Cuisiner</Btn>
+              <Btn onClick={()=>openEdit(recipe)} variant="light" style={{padding:"9px 12px"}}>✏️</Btn>
+              <Btn onClick={()=>setRecipes(p=>p.filter(r=>r.id!==recipe.id))} variant="ghost" style={{padding:"9px 12px"}}>🗑️</Btn>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Modal ajout/édition recette */}
+      <Modal open={showForm} onClose={()=>{setShowForm(false);setEditId(null);setForm(ef);}} title={editId?"Modifier la recette":"Nouvelle recette"}>
+        <div style={{display:"flex",flexDirection:"column",gap:13}}>
+          <Inp label="Nom" value={form.name} onChange={v=>setForm(f=>({...f,name:v}))} placeholder="ex : Bolognaise"/>
+          <Inp label="Description" value={form.description} onChange={v=>setForm(f=>({...f,description:v}))} placeholder="Description courte…"/>
+          <Inp label="Portions" type="number" value={form.servings} onChange={v=>setForm(f=>({...f,servings:v}))}/>
+          <ImagePicker value={form.imageUrl} onChange={v=>setForm(f=>({...f,imageUrl:v}))}/>
+          <HR/>
+          <label style={{fontSize:11,color:G.muted,fontFamily:G.fontBody,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase"}}>Ingrédients</label>
+          {form.ingredients.map((ing,i)=>(
+            <div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 10px",background:G.bg,borderRadius:8,marginBottom:3}}>
+              <span style={{fontFamily:G.fontBody,color:G.text,fontSize:13}}>{ing.name}</span>
+              <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                <span style={{color:G.accentD,fontFamily:G.fontBody,fontWeight:700,fontSize:13}}>{ing.qty} {ing.unit}</span>
+                <button onClick={()=>setForm(f=>({...f,ingredients:f.ingredients.filter((_,j)=>j!==i)}))} style={{background:"none",border:"none",color:G.red,cursor:"pointer",fontSize:18,padding:"0 4px"}}>✕</button>
+              </div>
+            </div>
+          ))}
+          <div style={{display:"grid",gridTemplateColumns:"1fr 60px 72px 44px",gap:8,alignItems:"flex-end"}}>
+            <Sel label="" value={ingLine.itemId} onChange={v=>setIngLine(l=>({...l,itemId:v}))} options={[{value:"",label:"Choisir…"},...items.map(it=>({value:it.id,label:it.name}))]}/>
+            <input type="number" value={ingLine.qty} onChange={e=>setIngLine(l=>({...l,qty:e.target.value}))} placeholder="Qté"
+              style={{background:G.bg,border:`1px solid ${G.border}`,borderRadius:10,padding:"11px 8px",color:G.text,fontFamily:G.fontBody,fontSize:14,outline:"none",width:"100%"}}/>
+            <select value={ingLine.unit} onChange={e=>setIngLine(l=>({...l,unit:e.target.value}))}
+              style={{background:G.bg,border:`1px solid ${G.border}`,borderRadius:10,padding:"11px 6px",color:G.text,fontFamily:G.fontBody,fontSize:12,outline:"none",width:"100%"}}>
+              {UNITS.map(u=><option key={u} value={u}>{u}</option>)}
+            </select>
+            <Btn onClick={addIngLine} variant="success" style={{padding:"11px 0",textAlign:"center"}}>+</Btn>
+          </div>
+          <HR/>
+          <label style={{fontSize:11,color:G.muted,fontFamily:G.fontBody,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase"}}>Étapes / Instructions</label>
+          <textarea value={form.steps} onChange={e=>setForm(f=>({...f,steps:e.target.value}))} placeholder="Décrivez les étapes…"
+            style={{background:G.bg,border:`1px solid ${G.border}`,borderRadius:10,padding:"11px 14px",color:G.text,fontFamily:G.fontBody,fontSize:14,outline:"none",width:"100%",minHeight:90,resize:"vertical"}}/>
+          <Btn onClick={saveRecipe}>{editId?"Enregistrer les modifications":"Créer la recette"}</Btn>
+        </div>
+      </Modal>
+
+      {/* Modal détail */}
+      <Modal open={!!showDetail} onClose={()=>setShowDetail(null)} title={showDetail?.name??""}>
+        {showDetail && (
+          <div style={{display:"flex",flexDirection:"column",gap:14}}>
+            {showDetail.imageUrl && <img src={showDetail.imageUrl} alt="" style={{width:"100%",borderRadius:12,maxHeight:180,objectFit:"cover"}}/>}
+            {showDetail.description && <p style={{color:G.muted,fontFamily:G.fontBody}}>{showDetail.description}</p>}
+            <label style={{fontSize:11,color:G.muted,fontFamily:G.fontBody,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase"}}>Ingrédients ({showDetail.servings} portions)</label>
+            {showDetail.ingredients.map((ing,i)=>{const s=items.find(it=>it.id===ing.itemId);const ok=s&&s.quantity>=ing.qty;return(
+              <div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 10px",background:G.bg,borderRadius:8,marginBottom:3}}>
+                <span style={{fontFamily:G.fontBody,color:G.text}}>{ing.name}</span>
+                <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                  <span style={{color:G.accentD,fontFamily:G.fontBody,fontWeight:700}}>{ing.qty} {ing.unit}</span>
+                  {s?<Badge color={ok?G.green:G.red}>{ok?`✓ ${s.quantity}`:`✗ ${s.quantity}`}</Badge>:<Badge color={G.red}>Manquant</Badge>}
+                </div>
+              </div>
+            );})}
+            {showDetail.steps && <>
+              <label style={{fontSize:11,color:G.muted,fontFamily:G.fontBody,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase"}}>Préparation</label>
+              <p style={{color:G.text,fontFamily:G.fontBody,lineHeight:1.7,whiteSpace:"pre-wrap",background:G.bg,borderRadius:10,padding:14}}>{showDetail.steps}</p>
+            </>}
+            <div style={{display:"flex",gap:8}}>
+              <Btn onClick={()=>{setShowDetail(null);openEdit(showDetail);}} variant="light" style={{flex:1}}>✏️ Modifier</Btn>
+              <Btn onClick={()=>{setShowDetail(null);openCook(showDetail);}} style={{flex:1}}>🍳 Cuisiner</Btn>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal cuisiner */}
+      <Modal open={!!showCook} onClose={()=>setShowCook(null)} title={`Cuisiner : ${showCook?.name}`}>
+        {showCook && (
+          <div style={{display:"flex",flexDirection:"column",gap:14}}>
+            <p style={{color:G.muted,fontFamily:G.fontBody,fontSize:13}}>Ajustez les quantités utilisées, puis confirmez.</p>
+            {showCook.ingredients.map(ing=>{const s=items.find(it=>it.id===ing.itemId);return(
+              <div key={ing.itemId} style={{background:G.bg,borderRadius:10,padding:12}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:8}}>
+                  <span style={{fontFamily:G.fontBody,color:G.text,fontWeight:600}}>{ing.name}</span>
+                  <span style={{color:G.muted,fontFamily:G.fontBody,fontSize:12}}>Stock : {s?.quantity??"?"} {s?.unit}</span>
+                </div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr auto",gap:8}}>
+                  <input type="number" value={cookQtys[ing.itemId]??ing.qty} onChange={e=>setCookQtys(q=>({...q,[ing.itemId]:e.target.value}))}
+                    style={{background:G.surface,border:`1px solid ${G.borderL}`,borderRadius:8,padding:"8px 12px",color:G.text,fontFamily:G.fontBody,fontSize:16,fontWeight:800,outline:"none"}}/>
+                  <span style={{color:G.muted,fontFamily:G.fontBody,alignSelf:"center"}}>{ing.unit}</span>
+                </div>
+              </div>
+            );})}
+            <Btn onClick={doCook}>✅ Confirmer et déduire l'inventaire</Btn>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+// ── PLANNING ──────────────────────────────────────────────────────────────────
+function PlanningTab({items,setItems}) {
+  const [planning,setPlanning] = useState(()=>ss("frigo_planning",{}));
+  const [recipes] = useState(()=>ss("frigo_recipes",[]));
+  const [showPick,setShowPick] = useState(null);
+  const [showConfirm,setShowConfirm] = useState(null);
+  const [cookQtys,setCookQtys] = useState({});
+  const [weekOffset,setWeekOffset] = useState(0);
+
+  useEffect(()=>sw("frigo_planning",planning),[planning]);
+
+  const getWeekDates = (offset=0) => {
+    const now=new Date(),day=now.getDay(),monday=new Date(now);
+    monday.setDate(now.getDate()-(day===0?6:day-1)+offset*7);
+    return JOURS.map((_,i)=>{const d=new Date(monday);d.setDate(monday.getDate()+i);return d;});
+  };
+
+  const weekDates = getWeekDates(weekOffset);
+  const weekLabel = `${weekDates[0].toLocaleDateString("fr-FR",{day:"numeric",month:"short"})} – ${weekDates[6].toLocaleDateString("fr-FR",{day:"numeric",month:"short",year:"numeric"})}`;
+  const slotKey = (date,repas) => `${date.toISOString().split("T")[0]}_${repas}`;
+  const getSlot = (date,repas) => { const rid=planning[slotKey(date,repas)]; if(!rid) return null; return recipes.find(r=>r.id===rid)||null; };
+  const isDone = (date,repas) => !!planning[slotKey(date,repas)+"_done"];
+  const clearSlot = (date,repas) => { const k=slotKey(date,repas); setPlanning(p=>{const np={...p};delete np[k];delete np[k+"_done"];return np;}); };
+
+  const openConfirm = (date,repas) => {
+    const recipe=getSlot(date,repas); if(!recipe) return;
+    const q={}; recipe.ingredients.forEach(ing=>{q[ing.itemId]=String(ing.qty);}); setCookQtys(q); setShowConfirm({date,repas,recipe});
+  };
+
+  const doDeduct = () => {
+    const upd={}; showConfirm.recipe.ingredients.forEach(ing=>{const u=parseFloat(cookQtys[ing.itemId]||0);if(u>0)upd[ing.itemId]=u;});
+    setItems(p=>p.map(it=>{if(!upd[it.id])return it;return{...it,quantity:Math.max(0,Math.round((it.quantity-upd[it.id])*100)/100)};}));
+    const k=slotKey(showConfirm.date,showConfirm.repas);
+    setPlanning(p=>({...p,[k+"_done"]:true}));
+    setShowConfirm(null);
+  };
+
+  const weekLabel2 = weekOffset===0?"Cette semaine":weekOffset===1?"Semaine prochaine":weekOffset===-1?"Semaine passée":`Sem. ${weekOffset>0?"+":""}${weekOffset}`;
+
+  return (
+    <div>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16,gap:8}}>
+        <button onClick={()=>setWeekOffset(w=>w-1)} style={{background:G.surface,border:`1px solid ${G.border}`,color:G.text,borderRadius:10,padding:"8px 16px",cursor:"pointer",fontFamily:G.fontBody,fontSize:18,flexShrink:0,boxShadow:"0 1px 3px rgba(0,0,0,.08)"}}>‹</button>
+        <div style={{textAlign:"center",flex:1}}>
+          <div style={{fontFamily:G.fontHead,fontSize:15,color:G.text,fontWeight:700}}>{weekLabel2}</div>
+          <div style={{fontFamily:G.fontBody,fontSize:11,color:G.muted,marginTop:2}}>{weekLabel}</div>
+        </div>
+        <button onClick={()=>setWeekOffset(w=>w+1)} style={{background:G.surface,border:`1px solid ${G.border}`,color:G.text,borderRadius:10,padding:"8px 16px",cursor:"pointer",fontFamily:G.fontBody,fontSize:18,flexShrink:0,boxShadow:"0 1px 3px rgba(0,0,0,.08)"}}>›</button>
+      </div>
+
+      <div style={{display:"flex",flexDirection:"column",gap:10}}>
+        {weekDates.map((date,di)=>{
+          const isToday=date.toDateString()===new Date().toDateString();
+          return (
+            <div key={di} style={{background:G.card,border:`2px solid ${isToday?G.accent:G.border}`,borderRadius:14,overflow:"hidden",boxShadow:"0 1px 4px rgba(0,0,0,.06)"}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"9px 14px",background:isToday?G.accent:G.bg,borderBottom:`1px solid ${G.border}`}}>
+                <span style={{fontFamily:G.fontHead,fontSize:15,color:isToday?"#fff":G.text,fontWeight:700}}>{JOURS[di]}</span>
+                <span style={{fontFamily:G.fontBody,fontSize:11,color:isToday?"rgba(255,255,255,.8)":G.muted}}>{date.toLocaleDateString("fr-FR",{day:"numeric",month:"short"})}</span>
+              </div>
+              {REPAS.map((repas,ri)=>{
+                const recipe=getSlot(date,repas); const done=isDone(date,repas);
+                return (
+                  <div key={ri} style={{display:"flex",alignItems:"center",gap:8,padding:"9px 12px",borderBottom:ri<2?`1px solid ${G.border}`:"none"}}>
+                    <span style={{fontSize:13,width:20,flexShrink:0,textAlign:"center"}}>{REPAS_EMOJI[repas]}</span>
+                    <span style={{fontSize:10,color:G.dim,fontFamily:G.fontBody,fontWeight:700,width:32,flexShrink:0,textTransform:"uppercase",letterSpacing:.8}}>{repas}</span>
+                    <div style={{flex:1,minWidth:0}}>
+                      {recipe
+                        ? <span style={{fontFamily:G.fontBody,fontSize:13,color:done?G.dim:G.text,fontWeight:600,textDecoration:done?"line-through":"none"}}>{recipe.name}{done?" ✓":""}</span>
+                        : <span style={{fontFamily:G.fontBody,fontSize:12,color:G.dim,fontStyle:"italic"}}>—</span>}
+                    </div>
+                    <div style={{display:"flex",gap:4,flexShrink:0}}>
+                      {recipe&&!done && <button onClick={()=>openConfirm(date,repas)} title="Marquer consommé" style={{background:"none",border:"none",color:G.green,cursor:"pointer",fontSize:15,padding:"2px 5px"}}>✓</button>}
+                      <button onClick={()=>setShowPick({date,repas})} title="Choisir / modifier" style={{background:"none",border:"none",color:G.muted,cursor:"pointer",fontSize:15,padding:"2px 5px"}}>{recipe?"✏️":"＋"}</button>
+                      {recipe && <button onClick={()=>clearSlot(date,repas)} style={{background:"none",border:"none",color:G.dim,cursor:"pointer",fontSize:13,padding:"2px 5px"}}>✕</button>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Modal choisir recette */}
+      <Modal open={!!showPick} onClose={()=>setShowPick(null)} title={showPick?`${JOURS[weekDates.findIndex(d=>d.toDateString()===showPick?.date?.toDateString())]} — ${showPick?.repas}`:""}>
+        {showPick && (
+          <div style={{display:"flex",flexDirection:"column",gap:8}}>
+            {recipes.length===0 && <p style={{color:G.muted,fontFamily:G.fontBody,textAlign:"center",padding:"20px 0"}}>Créez d'abord des recettes dans l'onglet Recettes.</p>}
+            <button onClick={()=>{clearSlot(showPick.date,showPick.repas);setShowPick(null);}}
+              style={{background:"none",border:`1px solid ${G.border}`,color:G.muted,borderRadius:10,padding:"10px 14px",fontFamily:G.fontBody,cursor:"pointer",width:"100%",textAlign:"left",fontSize:13,marginBottom:4}}>
+              Aucun repas (effacer le créneau)
+            </button>
+            {recipes.map(recipe=>{
+              const canMake=recipe.ingredients.every(ing=>{const s=items.find(it=>it.id===ing.itemId);return s&&s.quantity>=ing.qty;});
+              const current=getSlot(showPick.date,showPick.repas);
+              return (
+                <button key={recipe.id} onClick={()=>{setPlanning(p=>({...p,[slotKey(showPick.date,showPick.repas)]:recipe.id}));setShowPick(null);}}
+                  style={{background:current?.id===recipe.id?G.accent+"10":G.bg,border:`1px solid ${current?.id===recipe.id?G.accent:G.border}`,borderRadius:12,padding:"12px 14px",cursor:"pointer",textAlign:"left"}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+                    <span style={{fontFamily:G.fontHead,fontSize:15,color:G.text,fontWeight:700}}>{recipe.name}</span>
+                    <Badge color={canMake?G.green:G.yellow}>{canMake?"✓ En stock":"⚠ Partiel"}</Badge>
+                  </div>
+                  <div style={{color:G.muted,fontSize:12,marginTop:3,fontFamily:G.fontBody}}>{recipe.ingredients.length} ingrédient(s) · {recipe.servings} portion(s)</div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal confirmation déduction */}
+      <Modal open={!!showConfirm} onClose={()=>setShowConfirm(null)} title={showConfirm?`Consommer : ${showConfirm.recipe.name}`:""}>
+        {showConfirm && (
+          <div style={{display:"flex",flexDirection:"column",gap:14}}>
+            <p style={{color:G.muted,fontFamily:G.fontBody,fontSize:13}}>Ajustez les quantités si besoin, puis confirmez.</p>
+            {showConfirm.recipe.ingredients.map(ing=>{const s=items.find(it=>it.id===ing.itemId);return(
+              <div key={ing.itemId} style={{background:G.bg,borderRadius:10,padding:12}}>
+                <div style={{display:"flex",justifyContent:"space-between",marginBottom:8}}>
+                  <span style={{fontFamily:G.fontBody,color:G.text,fontWeight:600}}>{ing.name}</span>
+                  <span style={{color:G.muted,fontFamily:G.fontBody,fontSize:12}}>Stock : {s?.quantity??"?"} {s?.unit}</span>
+                </div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr auto",gap:8}}>
+                  <input type="number" value={cookQtys[ing.itemId]??ing.qty} onChange={e=>setCookQtys(q=>({...q,[ing.itemId]:e.target.value}))}
+                    style={{background:G.surface,border:`1px solid ${G.borderL}`,borderRadius:8,padding:"8px 12px",color:G.text,fontFamily:G.fontBody,fontSize:16,fontWeight:800,outline:"none"}}/>
+                  <span style={{color:G.muted,fontFamily:G.fontBody,alignSelf:"center"}}>{ing.unit}</span>
+                </div>
+              </div>
+            );})}
+            <Btn onClick={doDeduct}>✅ Confirmer et déduire l'inventaire</Btn>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+// ── COURSES ───────────────────────────────────────────────────────────────────
+function CoursesTab({items}) {
+  const lowItems = items.filter(it=>it.minThreshold&&it.quantity<=parseFloat(it.minThreshold));
+  const zeroItems = items.filter(it=>it.quantity===0);
+  const [checked,setChecked] = useState({});
+  const [extra,setExtra] = useState(()=>ss("frigo_extra",[]));
+  const [newExtra,setNewExtra] = useState("");
+  useEffect(()=>sw("frigo_extra",extra),[extra]);
+
+  return (
+    <div>
+      <h3 style={{fontFamily:G.fontHead,color:G.text,margin:"0 0 16px"}}>Liste de courses</h3>
+      {zeroItems.length>0 && (
+        <div style={{marginBottom:16}}>
+          <div style={{fontSize:11,color:G.red,fontFamily:G.fontBody,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase",marginBottom:8}}>Épuisés</div>
+          {zeroItems.map(it=>(
+            <div key={it.id} style={{display:"flex",alignItems:"center",gap:12,padding:"11px 12px",background:G.card,borderRadius:10,marginBottom:6,border:`1px solid ${G.red}33`,boxShadow:"0 1px 3px rgba(0,0,0,.05)"}}>
+              <input type="checkbox" checked={!!checked[it.id]} onChange={()=>setChecked(c=>({...c,[it.id]:!c[it.id]}))} style={{width:18,height:18,accentColor:G.accent,flexShrink:0}}/>
+              <span style={{fontFamily:G.fontBody,color:checked[it.id]?G.muted:G.text,textDecoration:checked[it.id]?"line-through":"none",flex:1}}>{it.name}</span>
+              <Badge color={G.red}>Épuisé</Badge>
+            </div>
+          ))}
+        </div>
+      )}
+      {lowItems.filter(it=>it.quantity>0).length>0 && (
+        <div style={{marginBottom:16}}>
+          <div style={{fontSize:11,color:G.yellow,fontFamily:G.fontBody,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase",marginBottom:8}}>Stock bas</div>
+          {lowItems.filter(it=>it.quantity>0).map(it=>(
+            <div key={it.id} style={{display:"flex",alignItems:"center",gap:12,padding:"11px 12px",background:G.card,borderRadius:10,marginBottom:6,border:`1px solid ${G.yellow}44`,boxShadow:"0 1px 3px rgba(0,0,0,.05)"}}>
+              <input type="checkbox" checked={!!checked[it.id]} onChange={()=>setChecked(c=>({...c,[it.id]:!c[it.id]}))} style={{width:18,height:18,accentColor:G.accent,flexShrink:0}}/>
+              <span style={{fontFamily:G.fontBody,color:checked[it.id]?G.muted:G.text,textDecoration:checked[it.id]?"line-through":"none",flex:1}}>{it.name}</span>
+              <span style={{color:G.dim,fontFamily:G.fontBody,fontSize:12}}>{it.quantity}/{it.minThreshold} {it.unit}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div>
+        <div style={{fontSize:11,color:G.muted,fontFamily:G.fontBody,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase",marginBottom:8}}>Ajouts manuels</div>
+        <div style={{display:"flex",gap:8,marginBottom:10}}>
+          <Inp value={newExtra} onChange={setNewExtra} placeholder="Ajouter un article…" style={{flex:1}}/>
+          <Btn onClick={()=>{if(!newExtra)return;setExtra(e=>[...e,{id:genId(),name:newExtra}]);setNewExtra("");}} variant="success">+</Btn>
+        </div>
+        {extra.map(it=>(
+          <div key={it.id} style={{display:"flex",alignItems:"center",gap:12,padding:"11px 12px",background:G.card,borderRadius:10,marginBottom:6,border:`1px solid ${G.border}`,boxShadow:"0 1px 3px rgba(0,0,0,.05)"}}>
+            <input type="checkbox" checked={!!checked[it.id]} onChange={()=>setChecked(c=>({...c,[it.id]:!c[it.id]}))} style={{width:18,height:18,accentColor:G.accent,flexShrink:0}}/>
+            <span style={{fontFamily:G.fontBody,color:checked[it.id]?G.muted:G.text,textDecoration:checked[it.id]?"line-through":"none",flex:1}}>{it.name}</span>
+            <button onClick={()=>setExtra(e=>e.filter(x=>x.id!==it.id))} style={{background:"none",border:"none",color:G.red,cursor:"pointer",fontSize:18}}>✕</button>
+          </div>
+        ))}
+      </div>
+      {lowItems.length===0&&zeroItems.length===0&&extra.length===0 && (
+        <p style={{color:G.green,textAlign:"center",fontFamily:G.fontBody,marginTop:40}}>✅ Tout est bien approvisionné !</p>
+      )}
+    </div>
+  );
+}
+
+// ── RÉGLAGES ──────────────────────────────────────────────────────────────────
+function ReglagTab({items,setItems}) {
+  const exp = [...items].sort((a,b)=>{if(!a.expiryDate)return 1;if(!b.expiryDate)return -1;return new Date(a.expiryDate)-new Date(b.expiryDate);}).filter(it=>it.expiryDate);
+  const exportData = () => {
+    const data=JSON.stringify({items,recipes:ss("frigo_recipes",[]),planning:ss("frigo_planning",{}),extra:ss("frigo_extra",[])},null,2);
+    const blob=new Blob([data],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");a.href=url;a.download="frigo_backup.json";a.click();
+  };
+  const importData = e => {
+    const file=e.target.files[0];if(!file)return;
+    const r=new FileReader();
+    r.onload=ev=>{try{const d=JSON.parse(ev.target.result);if(d.items)setItems(d.items);if(d.recipes)sw("frigo_recipes",d.recipes);if(d.planning)sw("frigo_planning",d.planning);if(d.extra)sw("frigo_extra",d.extra);alert("Import réussi !");}catch{alert("Fichier invalide.");}};
+    r.readAsText(file);
+  };
+  const stats={total:items.length,recipes:ss("frigo_recipes",[]).length,expiringSoon:items.filter(it=>{const d=daysUntilExpiry(it.expiryDate);return d!==null&&d<=7;}).length,lowStock:items.filter(it=>it.minThreshold&&it.quantity<=parseFloat(it.minThreshold)).length};
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:20}}>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+        {[{label:"Articles en stock",value:stats.total,w:false,d:false},{label:"Recettes",value:stats.recipes,w:false,d:false},{label:"Expirent bientôt",value:stats.expiringSoon,w:true,d:false},{label:"Stock bas",value:stats.lowStock,w:false,d:true}].map(s=>(
+          <div key={s.label} style={{background:G.card,border:`1px solid ${s.d&&s.value>0?G.red+"55":s.w&&s.value>0?G.yellow+"55":G.border}`,borderRadius:14,padding:14,textAlign:"center",boxShadow:"0 1px 4px rgba(0,0,0,.06)"}}>
+            <div style={{fontFamily:G.fontHead,fontSize:30,fontWeight:800,color:s.d&&s.value>0?G.red:s.w&&s.value>0?G.yellow:G.text}}>{s.value}</div>
+            <div style={{fontFamily:G.fontBody,fontSize:11,color:G.muted,marginTop:4}}>{s.label}</div>
+          </div>
+        ))}
+      </div>
+      <div>
+        <h3 style={{fontFamily:G.fontHead,color:G.text,margin:"0 0 12px"}}>Suivi péremptions</h3>
+        {exp.length===0 && <p style={{color:G.muted,fontFamily:G.fontBody}}>Aucune date enregistrée.</p>}
+        {exp.map(it=>{const days=daysUntilExpiry(it.expiryDate);return(
+          <div key={it.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 12px",background:G.card,borderRadius:10,marginBottom:6,border:`1px solid ${G.border}`,boxShadow:"0 1px 3px rgba(0,0,0,.05)"}}>
+            <span style={{fontFamily:G.fontBody,color:G.text}}>{it.name}</span>
+            <Badge color={expiryColor(days)}>{days<=0?"Expiré !":days===1?"Demain":`Dans ${days}j`}</Badge>
+          </div>
+        );})}
+      </div>
+      <div>
+        <h3 style={{fontFamily:G.fontHead,color:G.text,margin:"0 0 12px"}}>Sauvegarde</h3>
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          <Btn onClick={exportData} variant="light">⬇️ Exporter les données (JSON)</Btn>
+          <label style={{display:"block"}}>
+            <div style={{background:G.bg,border:`1px solid ${G.border}`,borderRadius:10,padding:"10px 18px",fontFamily:G.fontBody,fontWeight:700,fontSize:13,color:G.text,cursor:"pointer",textAlign:"center"}}>⬆️ Importer une sauvegarde</div>
+            <input type="file" accept=".json" onChange={importData} style={{display:"none"}}/>
+          </label>
+          <Btn onClick={()=>{if(window.confirm("Effacer tout l'inventaire ?"))setItems([]);}} variant="danger">🗑️ Réinitialiser l'inventaire</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── APP ───────────────────────────────────────────────────────────────────────
+function App() {
+  const [tab,setTab] = useState("inventaire");
+  const [items,setItems] = useState(()=>ss("frigo_items",[]));
+  useEffect(()=>sw("frigo_items",items),[items]);
+
+  const tabs = [
+    {id:"inventaire",label:"Stock",emoji:"🗄️"},
+    {id:"recettes",label:"Recettes",emoji:"📖"},
+    {id:"planning",label:"Planning",emoji:"📅"},
+    {id:"courses",label:"Courses",emoji:"🛒"},
+    {id:"reglages",label:"Réglages",emoji:"⚙️"},
+  ];
+
+  const lowBadge = items.filter(it=>it.minThreshold&&it.quantity<=parseFloat(it.minThreshold)).length;
+
+  return (
+    <div style={{background:G.bg,minHeight:"100vh",fontFamily:G.fontBody,maxWidth:520,margin:"0 auto",paddingBottom:90}}>
+      {/* Header */}
+      <div style={{paddingTop:"env(safe-area-inset-top,0px)",background:G.surface,borderBottom:`1px solid ${G.border}`,position:"sticky",top:0,zIndex:100,boxShadow:"0 1px 8px rgba(0,0,0,.08)"}}>
+        <div style={{padding:"13px 18px",display:"flex",alignItems:"center",gap:10}}>
+          <span style={{fontSize:26}}>🧑‍🍳</span>
+          <div>
+            <h1 style={{margin:0,fontFamily:G.fontHead,fontSize:20,color:G.text,lineHeight:1}}>Mon Frigo</h1>
+            <p style={{margin:0,color:G.muted,fontSize:11,fontFamily:G.fontBody,marginTop:2}}>{items.length} article{items.length>1?"s":""} en stock</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Contenu */}
+      <div style={{padding:"16px 14px"}}>
+        {tab==="inventaire" && <InventaireTab items={items} setItems={setItems}/>}
+        {tab==="recettes"   && <RecettesTab   items={items} setItems={setItems}/>}
+        {tab==="planning"   && <PlanningTab   items={items} setItems={setItems}/>}
+        {tab==="courses"    && <CoursesTab    items={items}/>}
+        {tab==="reglages"   && <ReglagTab     items={items} setItems={setItems}/>}
+      </div>
+
+      {/* Nav bas */}
+      <div style={{position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",width:"100%",maxWidth:520,background:G.surface,borderTop:`1px solid ${G.border}`,display:"flex",zIndex:200,paddingBottom:"env(safe-area-inset-bottom,0px)",boxShadow:"0 -2px 12px rgba(0,0,0,.08)"}}>
+        {tabs.map(t=>(
+          <button key={t.id} onClick={()=>setTab(t.id)}
+            style={{flex:1,background:"none",border:"none",padding:"10px 2px 12px",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:2,position:"relative"}}>
+            <span style={{fontSize:18}}>{t.emoji}</span>
+            <span style={{fontFamily:G.fontBody,fontSize:9,fontWeight:700,color:tab===t.id?G.accent:G.muted,letterSpacing:.4,textTransform:"uppercase"}}>{t.label}</span>
+            {t.id==="courses"&&lowBadge>0 && (
+              <div style={{position:"absolute",top:6,right:"calc(50% - 18px)",background:G.red,borderRadius:20,minWidth:15,height:15,padding:"0 3px",fontSize:9,display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:800}}>{lowBadge}</div>
+            )}
+            {tab===t.id && <div style={{position:"absolute",top:0,left:"15%",right:"15%",height:2,background:G.accent,borderRadius:2}}/>}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
